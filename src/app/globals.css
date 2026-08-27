@@ -1,0 +1,95 @@
+@import "tailwindcss";
+
+/*
+  Sistema visual: "tabela de preços".
+
+  A ideia que organiza tudo: o preço é a informação que a pessoa veio buscar.
+  Ele recebe o maior tamanho de cada card, algarismos tabulares para alinhar
+  verticalmente entre os cards, e é a única coisa da página que usa verde.
+  Todo o resto (título, loja, frete) fica em cinza-azulado e sai do caminho.
+
+  O verde nunca aparece em botão, link ou borda. Se está verde, é dinheiro.
+*/
+
+@theme {
+  --color-paper: #f4f6fa;
+  --color-surface: #ffffff;
+  --color-ink: #101522;
+  --color-muted: #58637a;
+  --color-line: #dce2ed;
+  --color-brand: #1e3faf;
+  --color-brand-soft: #eaeffb;
+  --color-price: #076b45;
+  --color-sale: #b02a0c;
+  --color-sale-soft: #fdeeea;
+
+  --font-sans: ui-sans-serif, "Inter", "Segoe UI", Roboto, "Helvetica Neue",
+    Arial, system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", "Cascadia Mono",
+    Menlo, Consolas, monospace;
+
+  --radius-card: 0.75rem;
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    background-color: var(--color-paper);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-synthesis-weight: none;
+    text-rendering: optimizeLegibility;
+  }
+
+  /* Foco visível e consistente em tudo que é operável pelo teclado. */
+  :where(a, button, input, select, textarea, [tabindex]):focus-visible {
+    outline: 2px solid var(--color-brand);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+
+  ::placeholder {
+    color: #97a1b4;
+  }
+}
+
+@layer utilities {
+  /* Algarismos de largura fixa: é o que faz colunas de preço se alinharem. */
+  .numerals {
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.015em;
+  }
+
+  .skeleton {
+    background: linear-gradient(
+      90deg,
+      #e7ebf3 25%,
+      #f1f4f9 37%,
+      #e7ebf3 63%
+    );
+    background-size: 400% 100%;
+    animation: shimmer 1.4s ease-in-out infinite;
+  }
+}
+
+@keyframes shimmer {
+  from {
+    background-position: 100% 50%;
+  }
+  to {
+    background-position: 0 50%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
