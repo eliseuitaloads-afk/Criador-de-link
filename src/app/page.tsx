@@ -22,23 +22,34 @@ export default function Home() {
 
       <footer className="mt-16 border-t border-line pt-6">
         <h2 className="font-mono text-xs uppercase tracking-wide text-muted">
-          Como os dados chegam aqui
+          Lojas e disponibilidade
         </h2>
-        <ul className="mt-3 flex flex-col gap-1.5 text-sm text-muted">
+        <ul className="mt-3 flex flex-col gap-3 text-sm text-muted">
           {stores.map((store) => (
-            <li key={store.id}>
-              <span className="font-medium text-ink">{store.name}</span> ·{" "}
-              <span className="font-mono text-xs">{store.domains[0]}</span> ·{" "}
-              {store.accessMethod === "official_api"
-                ? "API oficial da loja"
-                : "API do programa de afiliados"}
+            <li key={store.id} className="flex flex-col gap-0.5">
+              <span>
+                <span className="font-medium text-ink">{store.name}</span> ·{" "}
+                <span className="font-mono text-xs">{store.domains[0]}</span> ·{" "}
+                {store.accessMethod === "official_api"
+                  ? "API oficial da loja"
+                  : "API do programa de afiliados"}
+                {store.unavailabilityNote ? (
+                  <span className="text-sale"> · indisponível</span>
+                ) : (
+                  <span className="text-price"> · disponível</span>
+                )}
+              </span>
+              {store.unavailabilityNote && (
+                <span className="text-xs leading-relaxed">{store.unavailabilityNote}</span>
+              )}
             </li>
           ))}
         </ul>
         <p className="mt-4 max-w-prose text-xs leading-relaxed text-muted">
           Consultamos apenas as APIs que cada loja disponibiliza para uso programático.
           Nenhum resultado vem de raspagem de página, e campos que a loja não publica
-          ficam em branco em vez de serem estimados.
+          ficam em branco em vez de serem estimados. Quando uma loja libera o acesso,
+          ela passa a funcionar sem nenhuma mudança no seu uso.
         </p>
       </footer>
     </main>

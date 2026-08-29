@@ -311,3 +311,28 @@ describe("normalizeProduct — Amazon", () => {
     expect(r?.reviewCount).toBeUndefined();
   });
 });
+
+describe("disponibilidade pública das lojas", () => {
+  it("Mercado Livre se declara indisponível com motivo, mesmo com credenciais", async () => {
+    const d = await detectStore("https://www.mercadolivre.com.br");
+    expect(d.kind).toBe("supported");
+    if (d.kind === "supported") {
+      expect(d.available).toBe(false);
+      expect(d.blockedReason).toContain("403");
+    }
+  });
+
+  it("Amazon se declara indisponível por elegibilidade", async () => {
+    const d = await detectStore("https://www.amazon.com.br");
+    expect(d.kind).toBe("supported");
+    if (d.kind === "supported") {
+      expect(d.available).toBe(false);
+      expect(d.blockedReason).toContain("Associado");
+    }
+  });
+
+  it("Shopee não tem nota de indisponibilidade fixa", () => {
+    const shopee = new ShopeeAdapter();
+    expect(shopee.unavailabilityNote).toBeNull();
+  });
+});

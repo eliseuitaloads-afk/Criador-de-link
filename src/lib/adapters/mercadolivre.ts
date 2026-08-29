@@ -67,6 +67,24 @@ type MlTokenResponse = {
 let tokenCache: { token: string; expiresAt: number } | null = null;
 
 /**
+ * Quando o endpoint de busca devolve 403, o Mercado Livre está bloqueando o
+ * recurso para esta aplicação — situação relatada por muitos desenvolvedores
+ * em 2026, sem correção do nosso lado. Guardamos isso por alguns minutos para
+ * que a interface pare de anunciar "integração ativa" e mostre o motivo real.
+ */
+const BLOCKED_TTL_MS = 5 * 60_000;
+let searchBlockedUntil = 0;
+
+const BLOCKED_REASON =
+  "O Mercado Livre está retornando 403 no endpoint de busca. Esse endpoint " +
+  "passou a exigir liberação da plataforma para aplicações comuns; não há " +
+  "ajuste possível do nosso lado até o Mercado Livre autorizar a aplicação.";
+
+export function resetMercadoLivreHealth(): void {
+  searchBlockedUntil = 0;
+}
+
+/**
  * O refresh token do Mercado Livre e de USO UNICO: cada renovacao devolve um
  * novo e invalida o anterior. Por isso a rotacao e persistida em disco, e nao
  * apenas em memoria — ver `ml-token-store.ts`.
@@ -144,6 +162,10 @@ export class MercadoLivreAdapter extends BaseStoreAdapter {
   readonly domains = ["mercadolivre.com.br", "mercadolibre.com", "produto.mercadolivre.com.br"] as const;
   readonly apiOrigins = [API_ORIGIN] as const;
   readonly accessMethod = "official_api" as const;
+  readonly unavailabilityNote =
+    "O Mercado Livre restringiu o endpoint público de busca em 2026: ele " +
+    "passou a responder 403 para aplicações comuns, mesmo autenticadas. " +
+    "A busca fica indisponível até que a plataforma libere o acesso.";
 
   async status(): Promise<AdapterStatus> {
     const { clientId, clientSecret } = env.mercadoLivre;
@@ -152,7 +174,11 @@ export class MercadoLivreAdapter extends BaseStoreAdapter {
       ML_CLIENT_SECRET: clientSecret,
       ML_REFRESH_TOKEN: await activeRefreshToken(),
     });
-    return missing.length ? { kind: "needs_credentials", missing } : { kind: "ready" };
+    if (missing.length) return { kind: "needs_credentials", missing };
+    if (Date.now() < searchBlockedUntil) {
+      return { kind: "blocked_upstream", reason: BLOCKED_REASON };
+    }
+    return { kind: "ready" };
   }
 
   async search(
@@ -171,9 +197,11 @@ export class MercadoLivreAdapter extends BaseStoreAdapter {
 
     const token = await getAccessToken(signal);
 
+    const perPage = Math.min(filters.limit, 50);
     const params = new URLSearchParams({
       q: query,
-      limit: String(Math.min(filters.limit, 50)),
+      limit: String(perPage),
+      offset: String((filters.page - 1) * perPage),
     });
 
     // A API aceita `price=min-max`, com `*` para lado aberto.
@@ -186,12 +214,23 @@ export class MercadoLivreAdapter extends BaseStoreAdapter {
     // `discount_desc` e `rating_desc` nao existem nesta API: ordenamos depois.
     if (filters.sort === "price_asc") params.set("sort", "price_asc");
 
-    const data = await fetchJson<MlSearchResponse>(
-      `${API_ORIGIN}/sites/${SITE_ID}/search?${params.toString()}`,
-      { headers: { Authorization: `Bearer ${token}`, Accept: "application/json" } },
-      signal,
-      "mercadolivre:search",
-    );
+    let data: MlSearchResponse;
+    try {
+      data = await fetchJson<MlSearchResponse>(
+        `${API_ORIGIN}/sites/${SITE_ID}/search?${params.toString()}`,
+        { headers: { Authorization: `Bearer ${token}`, Accept: "application/json" } },
+        signal,
+        "mercadolivre:search",
+      );
+    } catch (err) {
+      // 403 no /search: a loja bloqueou o recurso. Marca o estado e responde
+      // com uma mensagem honesta em vez do genérico "sem autorização".
+      if (err instanceof SearchError && err.code === "UPSTREAM_ERROR" && !err.retryable) {
+        searchBlockedUntil = Date.now() + BLOCKED_TTL_MS;
+        throw new SearchError("UPSTREAM_ERROR", BLOCKED_REASON, { retryable: false });
+      }
+      throw err;
+    }
 
     const products = (data.results ?? [])
       .map((raw) => this.normalizeProduct(raw))

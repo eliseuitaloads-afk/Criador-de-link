@@ -9,6 +9,7 @@ import { applyFilters, applySort, dedupe } from "./rank";
 
 export const MAX_LIMIT = 48;
 export const DEFAULT_LIMIT = 24;
+export const MAX_PAGE = 100;
 const CACHE_TTL_MS = 90_000;
 
 const cache = new TtlCache<SearchSuccess>(CACHE_TTL_MS, 200);
@@ -49,6 +50,7 @@ export const searchRequestSchema = z.object({
         }),
       sort: z.enum(SORT_KEYS as [SortKey, ...SortKey[]]).optional(),
       limit: z.number().int().min(1).max(MAX_LIMIT).optional(),
+      page: z.number().int().min(1).max(MAX_PAGE).optional(),
     })
     .optional(),
 });
@@ -65,7 +67,7 @@ export function sanitizeQuery(raw: string): string {
 }
 
 function cacheKey(adapterId: string, query: string, f: NormalizedFilters): string {
-  return [adapterId, query.toLowerCase(), f.minPrice, f.maxPrice, f.minDiscount, f.sort, f.limit].join("|");
+  return [adapterId, query.toLowerCase(), f.minPrice, f.maxPrice, f.minDiscount, f.sort, f.limit, f.page].join("|");
 }
 
 export async function runSearch(
@@ -100,6 +102,7 @@ export async function runSearch(
     minDiscount: requested?.minDiscount ?? null,
     sort: requested?.sort ?? intent.sort ?? "relevance",
     limit: requested?.limit ?? DEFAULT_LIMIT,
+    page: requested?.page ?? 1,
   };
 
   if (filters.minPrice !== null && filters.maxPrice !== null && filters.minPrice > filters.maxPrice) {
@@ -120,12 +123,18 @@ export async function runSearch(
   const cached = cache.get(key);
   if (cached) return { ...cached, query, inferredFromQuery };
 
+
   const result = await adapter.search(intent.cleanedQuery, filters, signal);
 
-  const ranked = applySort(
-    applyFilters(dedupe(result.products), filters),
-    filters.sort,
-  ).slice(0, filters.limit);
+  const filtered = applySort(applyFilters(dedupe(result.products), filters), filters.sort);
+  const ranked = filtered.slice(0, filters.limit);
+
+  // Se a fonte disse se há mais, respeitamos. Se não disse, deduzimos: uma
+  // página que voltou cheia (antes do nosso corte por filtro) sugere que a
+  // próxima ainda tem conteúdo. É heurística, então nunca promete o que não
+  // existe — no pior caso a próxima página volta vazia e a interface avisa.
+  const hasMore =
+    result.hasMore ?? result.products.length >= filters.limit;
 
   const notices = [...(result.notices ?? [])];
   if (filters.minDiscount !== null) {
@@ -142,6 +151,7 @@ export async function runSearch(
     mode: result.demo ? "demo" : "live",
     total: ranked.length,
     products: ranked,
+    hasMore,
     notices,
   };
 

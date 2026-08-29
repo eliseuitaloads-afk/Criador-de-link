@@ -1,4 +1,5 @@
 import type { Product } from "@/lib/types";
+import { OfferCopyGenerator } from "./OfferCopyGenerator";
 
 const brl = new Intl.NumberFormat("pt-BR", {
   style: "currency",
@@ -130,6 +131,8 @@ export function ProductCard({ product, storeName, isCheapest, isDemo }: Props) {
           Ver produto
           <span className="sr-only"> {title} — abre em nova aba</span>
         </a>
+
+        <OfferCopyGenerator product={product} />
       </div>
     </article>
   );

@@ -8,6 +8,8 @@ export type NormalizedFilters = {
   minDiscount: number | null;
   sort: SortKey;
   limit: number;
+  /** Página pedida, começando em 1. */
+  page: number;
 };
 
 export type AdapterSearchResult = {
@@ -16,6 +18,12 @@ export type AdapterSearchResult = {
   notices?: string[];
   /** `true` quando a resposta veio do conjunto de demonstracao. */
   demo?: boolean;
+  /**
+   * `true` quando a fonte sinaliza que existe pelo menos mais uma página.
+   * Quando a fonte não informa, deixe indefinido: o pipeline então deduz
+   * "há mais" se a página veio cheia (tamanho == limite pedido).
+   */
+  hasMore?: boolean;
 };
 
 export type AdapterStatus =
@@ -24,7 +32,13 @@ export type AdapterStatus =
   /** Implementado, mas faltam credenciais para operar. */
   | { kind: "needs_credentials"; missing: string[] }
   /** Ainda sem implementacao (nao deve ser registrado como suportado). */
-  | { kind: "not_implemented" };
+  | { kind: "not_implemented" }
+  /**
+   * Implementado e com credenciais, mas a propria loja esta recusando o
+   * endpoint (ex.: Mercado Livre passou a devolver 403 no /search para
+   * aplicacoes comuns). Nao ha correcao possivel do nosso lado.
+   */
+  | { kind: "blocked_upstream"; reason: string };
 
 /**
  * Contrato que toda loja precisa cumprir.
@@ -44,6 +58,15 @@ export interface StoreAdapter {
   readonly apiOrigins: readonly string[];
   /** Como os dados sao obtidos, exibido na interface. */
   readonly accessMethod: "official_api" | "affiliate_api";
+  /**
+   * Aviso fixo de indisponibilidade ao publico, independente de credenciais.
+   * Quando presente, a loja aparece na interface como indisponivel com este
+   * texto, mesmo que um dia tenha credenciais. Serve para lojas cujo acesso
+   * esta bloqueado por decisao da propria plataforma (ML) ou por barreira de
+   * elegibilidade fora do nosso controle (Amazon). `null` = sem impedimento
+   * conhecido alem de credenciais.
+   */
+  readonly unavailabilityNote: string | null;
 
   canHandle(url: string): boolean;
   validateUrl(url: string): UrlValidation;
@@ -62,6 +85,7 @@ export abstract class BaseStoreAdapter implements StoreAdapter {
   abstract readonly domains: readonly string[];
   abstract readonly apiOrigins: readonly string[];
   abstract readonly accessMethod: "official_api" | "affiliate_api";
+  readonly unavailabilityNote: string | null = null;
 
   canHandle(url: string): boolean {
     const v = this.validateUrl(url);
@@ -118,6 +142,7 @@ export function emptyFilters(overrides: Partial<NormalizedFilters> = {}): Normal
     minDiscount: null,
     sort: "relevance",
     limit: 24,
+    page: 1,
     ...overrides,
   };
 }

@@ -32,6 +32,8 @@ export type SearchFilters = {
   minDiscount?: number | null;
   sort?: SortKey;
   limit?: number;
+  /** Página de resultados, começando em 1. Usada para "ver mais". */
+  page?: number;
 };
 
 export type SearchRequest = {
@@ -65,10 +67,13 @@ export type SearchSuccess = {
   domain: string;
   query: string;
   /** Filtros efetivamente aplicados, ja incluindo o que foi inferido do texto. */
-  appliedFilters: Required<Omit<SearchFilters, "sort" | "limit">> & {
+  appliedFilters: Required<Omit<SearchFilters, "sort" | "limit" | "page">> & {
     sort: SortKey;
     limit: number;
+    page: number;
   };
+  /** `true` quando a fonte indica que ainda há mais páginas. */
+  hasMore: boolean;
   /** Filtros que o backend deduziu da linguagem natural da busca. */
   inferredFromQuery: string[];
   mode: ResultMode;

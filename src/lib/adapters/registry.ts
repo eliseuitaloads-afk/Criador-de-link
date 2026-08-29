@@ -44,6 +44,8 @@ export type StoreDetection =
       accessMethod: StoreAdapter["accessMethod"];
       available: boolean;
       missingCredentials: string[];
+      /** Motivo, quando a loja bloqueou o endpoint (ex.: 403). */
+      blockedReason: string | null;
     };
 
 /**
@@ -58,13 +60,17 @@ export async function detectStore(url: string): Promise<StoreDetection> {
   if (!adapter) return { kind: "unsupported", domain: validation.domain };
 
   const status = await adapter.status();
+  // Uma nota fixa de indisponibilidade (ML bloqueado, Amazon sem elegibilidade)
+  // vence qualquer estado de credencial: a loja não está disponível ao público.
+  const note = adapter.unavailabilityNote;
   return {
     kind: "supported",
     domain: validation.domain,
     adapterId: adapter.id,
     storeName: adapter.name,
     accessMethod: adapter.accessMethod,
-    available: status.kind === "ready",
+    available: note ? false : status.kind === "ready",
     missingCredentials: status.kind === "needs_credentials" ? status.missing : [],
+    blockedReason: note ?? (status.kind === "blocked_upstream" ? status.reason : null),
   };
 }

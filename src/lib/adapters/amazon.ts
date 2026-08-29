@@ -109,6 +109,10 @@ export class AmazonBrAdapter extends BaseStoreAdapter {
   readonly domains = ["amazon.com.br"] as const;
   readonly apiOrigins = [API_ORIGIN, TOKEN_ORIGIN] as const;
   readonly accessMethod = "official_api" as const;
+  readonly unavailabilityNote =
+    "A Amazon Brasil exige uma conta de Associado aprovada com vendas " +
+    "qualificadas recentes para liberar a Creators API. Enquanto essa " +
+    "elegibilidade não é atingida, a busca fica indisponível.";
 
   async status(): Promise<AdapterStatus> {
     const { credentialId, credentialSecret, partnerTag } = env.amazon;

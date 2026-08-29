@@ -105,7 +105,7 @@ export class ShopeeAdapter extends BaseStoreAdapter {
 
     const payload = JSON.stringify({
       query: PRODUCT_QUERY,
-      variables: { keyword: query, limit: Math.min(filters.limit, 50), page: 1 },
+      variables: { keyword: query, limit: Math.min(filters.limit, 50), page: filters.page },
     });
     const timestamp = Math.floor(Date.now() / 1000);
     const signature = signPayload(appId, secret, payload, timestamp);
@@ -135,6 +135,7 @@ export class ShopeeAdapter extends BaseStoreAdapter {
 
     return {
       products,
+      hasMore: products.length >= Math.min(filters.limit, 50),
       notices: [
         "A Shopee informa o percentual de desconto, mas não o preço anterior. Por isso o valor riscado não aparece nestes cards.",
       ],

@@ -27,8 +27,11 @@ export async function GET(request: Request) {
       name: adapter.name,
       domains: [...adapter.domains],
       accessMethod: adapter.accessMethod,
-      available: status.kind === "ready",
+      available: adapter.unavailabilityNote ? false : status.kind === "ready",
       missingCredentials: status.kind === "needs_credentials" ? status.missing : [],
+      blockedReason:
+        adapter.unavailabilityNote ??
+        (status.kind === "blocked_upstream" ? status.reason : null),
     };
   }));
 

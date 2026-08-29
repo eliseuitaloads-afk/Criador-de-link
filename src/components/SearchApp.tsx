@@ -5,6 +5,7 @@ import type { StoreDetection } from "@/lib/adapters/registry";
 import {
   SORT_LABELS,
   isFailure,
+  type Product,
   type SearchFailure,
   type SearchFilters,
   type SearchSuccess,
@@ -21,6 +22,7 @@ type StoreSummary = {
   name: string;
   domains: string[];
   available: boolean;
+  blockedReason?: string | null;
 };
 
 const EMPTY_FILTERS: SearchFilters = {
@@ -50,6 +52,10 @@ export function SearchApp() {
   const [status, setStatus] = useState<Status>("idle");
   const [result, setResult] = useState<SearchSuccess | null>(null);
   const [error, setError] = useState<SearchFailure["error"] | null>(null);
+  // Acumula produtos ao longo das páginas de uma mesma busca. Zera quando a
+  // loja, o texto ou os filtros mudam.
+  const [accumulated, setAccumulated] = useState<Product[]>([]);
+  const [loadingMore, setLoadingMore] = useState(false);
 
   const { items: recent, remember, clear } = useRecentSearches();
   const inFlight = useRef<AbortController | null>(null);
@@ -81,14 +87,21 @@ export function SearchApp() {
   }, [storeUrl]);
 
   const detection = detected && detected.url === storeUrl.trim() ? detected.result : null;
-  const supported = detection?.kind === "supported";
-  const canSubmit = supported && query.trim().length >= 2 && status !== "loading";
+  const storeAvailable = detection?.kind === "supported" && detection.available;
+  const canSubmit = storeAvailable && query.trim().length >= 2 && status !== "loading";
 
   const runSearch = useCallback(
-    async (overrides?: { storeUrl?: string; query?: string; filters?: SearchFilters }) => {
+    async (overrides?: {
+      storeUrl?: string;
+      query?: string;
+      filters?: SearchFilters;
+      /** Quando true, anexa à lista atual em vez de substituir. */
+      append?: boolean;
+    }) => {
       const payloadStoreUrl = (overrides?.storeUrl ?? storeUrl).trim();
       const payloadQuery = (overrides?.query ?? query).trim();
       const payloadFilters = overrides?.filters ?? filters;
+      const append = overrides?.append ?? false;
 
       if (!payloadStoreUrl || payloadQuery.length < 2) return;
 
@@ -96,7 +109,8 @@ export function SearchApp() {
       const controller = new AbortController();
       inFlight.current = controller;
 
-      setStatus("loading");
+      if (append) setLoadingMore(true);
+      else setStatus("loading");
       setError(null);
 
       try {
@@ -113,22 +127,39 @@ export function SearchApp() {
         const data = await res.json();
 
         if (isFailure(data)) {
-          setError(data.error);
-          setResult(null);
-          setStatus("error");
+          // Um "ver mais" que falha não deve apagar o que já está na tela.
+          if (!append) {
+            setError(data.error);
+            setResult(null);
+            setStatus("error");
+          } else {
+            setError(data.error);
+          }
           return;
         }
 
-        setResult(data as SearchSuccess);
+        const success = data as SearchSuccess;
+        setResult(success);
         setStatus("success");
-        remember({
-          storeUrl: payloadStoreUrl,
-          storeName: (data as SearchSuccess).store,
-          query: payloadQuery,
-          filters: payloadFilters,
+        setAccumulated((prev) => {
+          if (!append) return success.products;
+          // Dedup por id ao juntar páginas: a fonte pode repetir um item entre
+          // páginas, e mostrar duplicado seria pior que perder um.
+          const seen = new Set(prev.map((p) => p.id));
+          return [...prev, ...success.products.filter((p) => !seen.has(p.id))];
         });
+
+        if (!append) {
+          remember({
+            storeUrl: payloadStoreUrl,
+            storeName: success.store,
+            query: payloadQuery,
+            filters: payloadFilters,
+          });
+        }
       } catch (err) {
         if ((err as Error)?.name === "AbortError") return;
+        if (append) return; // silencia falha de "ver mais"; a lista atual fica
         setError({
           code: "INTERNAL_ERROR",
           message: "Não conseguimos falar com o serviço de busca. Verifique sua conexão.",
@@ -136,6 +167,8 @@ export function SearchApp() {
         });
         setResult(null);
         setStatus("error");
+      } finally {
+        setLoadingMore(false);
       }
     },
     [storeUrl, query, filters, remember],
@@ -143,22 +176,32 @@ export function SearchApp() {
 
   const changeSort = useCallback(
     (sort: SortKey) => {
-      const next = { ...filters, sort };
+      // Trocar ordenação recomeça da página 1: misturar ordens entre páginas
+      // acumuladas produziria uma lista sem ordem alguma.
+      const next = { ...filters, sort, page: 1 };
       setFilters(next);
       if (status === "success") void runSearch({ filters: next });
     },
     [filters, status, runSearch],
   );
 
+  const loadMore = useCallback(() => {
+    if (!result || loadingMore) return;
+    const nextPage = result.appliedFilters.page + 1;
+    const next = { ...filters, page: nextPage };
+    setFilters(next);
+    void runSearch({ filters: next, append: true });
+  }, [result, loadingMore, filters, runSearch]);
+
   const cheapestId = useMemo(() => {
-    if (!result) return null;
+    if (accumulated.length < 2) return null;
     let best: { id: string; price: number } | null = null;
-    for (const p of result.products) {
+    for (const p of accumulated) {
       if (p.currentPrice === undefined) continue;
       if (!best || p.currentPrice < best.price) best = { id: p.id, price: p.currentPrice };
     }
-    return result.products.length > 1 ? best?.id ?? null : null;
-  }, [result]);
+    return best?.id ?? null;
+  }, [accumulated]);
 
   return (
     <div className="flex flex-col gap-8">
@@ -166,7 +209,9 @@ export function SearchApp() {
         className="rounded-(--radius-card) border border-line bg-surface p-5 sm:p-7"
         onSubmit={(e) => {
           e.preventDefault();
-          void runSearch();
+          const next = { ...filters, page: 1 };
+          setFilters(next);
+          void runSearch({ filters: next });
         }}
       >
         <div className="flex flex-col gap-5">
@@ -328,7 +373,7 @@ export function SearchApp() {
                     void runSearch({
                       storeUrl: item.storeUrl,
                       query: item.query,
-                      filters: item.filters,
+                      filters: { ...item.filters, page: 1 },
                     });
                   }}
                   className="rounded-full border border-line bg-surface px-3 py-1.5 text-xs text-ink hover:border-brand hover:text-brand"
@@ -385,9 +430,12 @@ export function SearchApp() {
 
             <div className="flex flex-wrap items-center justify-between gap-4">
               <p className="text-sm text-muted">
-                <span className="numerals font-semibold text-ink">{result.total}</span>{" "}
-                {result.total === 1 ? "produto" : "produtos"} em{" "}
+                <span className="numerals font-semibold text-ink">{accumulated.length}</span>{" "}
+                {accumulated.length === 1 ? "produto" : "produtos"} em{" "}
                 <span className="font-medium text-ink">{result.store}</span>
+                {result.appliedFilters.page > 1 && (
+                  <> · página {result.appliedFilters.page}</>
+                )}
                 {result.inferredFromQuery.length > 0 && (
                   <> · aplicamos {result.inferredFromQuery.join(" e ")}</>
                 )}
@@ -413,7 +461,7 @@ export function SearchApp() {
             </div>
 
             <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
-              {result.products.map((product) => (
+              {accumulated.map((product) => (
                 <ProductCard
                   key={product.id}
                   product={product}
@@ -423,6 +471,25 @@ export function SearchApp() {
                 />
               ))}
             </div>
+
+            {result.hasMore ? (
+              <div className="flex justify-center pt-2">
+                <button
+                  type="button"
+                  onClick={loadMore}
+                  disabled={loadingMore}
+                  className="rounded-md border border-brand bg-surface px-5 py-2.5 text-sm font-medium text-brand hover:bg-brand-soft disabled:opacity-50"
+                >
+                  {loadingMore ? "Carregando..." : "Ver mais produtos"}
+                </button>
+              </div>
+            ) : (
+              accumulated.length > 0 && (
+                <p className="pt-2 text-center text-xs text-muted">
+                  Fim dos resultados desta busca.
+                </p>
+              )
+            )}
 
             {result.notices.length > 0 && (
               <ul className="flex flex-col gap-1 border-t border-line pt-4 text-xs text-muted">
@@ -474,16 +541,25 @@ function StoreStatus({
     );
   }
 
+  const statusLabel = detection.available ? (
+    <span className="text-price"> · integração ativa</span>
+  ) : detection.blockedReason ? (
+    <span className="text-sale"> · indisponível no momento</span>
+  ) : (
+    <span className="text-sale"> · integração aguardando credenciais neste ambiente</span>
+  );
+
   return (
-    <p id="store-status" className="text-xs text-muted">
-      <span className="font-medium text-ink">{detection.storeName}</span>{" "}
-      <span className="font-mono">({detection.domain})</span>
-      {detection.available ? (
-        <span className="text-price"> · integração ativa</span>
-      ) : (
-        <span className="text-sale"> · integração aguardando credenciais neste ambiente</span>
+    <>
+      <p id="store-status" className="text-xs text-muted">
+        <span className="font-medium text-ink">{detection.storeName}</span>{" "}
+        <span className="font-mono">({detection.domain})</span>
+        {statusLabel}
+      </p>
+      {detection.blockedReason && (
+        <p className="mt-1 text-xs leading-relaxed text-muted">{detection.blockedReason}</p>
       )}
-    </p>
+    </>
   );
 }
 
